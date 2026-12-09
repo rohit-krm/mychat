@@ -1,11 +1,11 @@
 /**
- * ZAP — P2P Chat & 1GB File Share Core
+ * ZAP — P2P Chat & 1GB File Share Core (Full Updated Version)
  */
 const MAX_FILE_SIZE = 1024 * 1024 * 1024; // 1 GB
-const MAX_CACHE_MEDIA_SIZE = 5 * 1024 * 1024; // 5 MB
-const MAX_DB_STORAGE = 20 * 1024 * 1024; // 20 MB
-const RETENTION_DAYS = 7;
-const CHUNK_SIZE = 64 * 1024; // 64 KB
+const MAX_CACHE_MEDIA_SIZE = 5 * 1024 * 1024; // 5 MB (Files > 5MB disappear on refresh)
+const MAX_DB_STORAGE = 20 * 1024 * 1024; // 20 MB Total Local History Limit
+const RETENTION_DAYS = 7; // 7 Days History
+const CHUNK_SIZE = 64 * 1024; // 64 KB chunks for stable 1GB P2P transfer
 
 let peer = null;
 let conn = null;
@@ -15,7 +15,7 @@ let reconnectLoop = null;
 let pendingAttempt = null;
 let deferredPrompt = null;
 
-// Winner Attitude Random Identity Generator
+// 1. Winner Attitude Random Identity Generator
 const titles = ["Apex", "Alpha", "Titan", "Prime", "Royal", "Elite", "Vortex", "Blaze", "Victor", "Zenith"];
 const ranks = ["King", "Boss", "Legend", "Champion", "Maverick", "Ace", "Chief", "Phantom", "Striker", "Conqueror"];
 
@@ -24,7 +24,8 @@ if (!myDeviceName) {
     myDeviceName = `${titles[Math.floor(Math.random() * titles.length)]}-${ranks[Math.floor(Math.random() * ranks.length)]}`;
     localStorage.setItem('zap_device_name', myDeviceName);
 }
-document.getElementById('my-device-label').innerText = myDeviceName;
+const deviceLabelEl = document.getElementById('my-device-label');
+if (deviceLabelEl) deviceLabelEl.innerText = myDeviceName;
 
 let myPeerId = localStorage.getItem('zap_my_peer_id');
 if (!myPeerId) {
@@ -33,22 +34,32 @@ if (!myPeerId) {
 }
 
 /**
- * MOBILE KEYBOARD & VIEWPORT FIX (Keeps header locked & input above keyboard)
+ * 2. EXACT VIEWPORT & KEYBOARD LOCK (Fixes missing bottom bar on mobile browsers)
  */
-if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', () => {
-        document.body.style.height = window.visualViewport.height + 'px';
-        const chatScreen = document.getElementById('chat-screen');
-        if (!chatScreen.classList.contains('hidden')) {
-            chatScreen.style.height = window.visualViewport.height + 'px';
-            const container = document.getElementById('messages-container');
-            container.scrollTop = container.scrollHeight;
-        }
-    });
+function syncAppHeight() {
+    const shell = document.getElementById('app-shell');
+    if (!shell) return;
+    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const offsetTop = window.visualViewport ? window.visualViewport.offsetTop : 0;
+
+    shell.style.height = `${vh}px`;
+    shell.style.top = `${offsetTop}px`;
+    window.scrollTo(0, 0);
+
+    const container = document.getElementById('messages-container');
+    if (container) container.scrollTop = container.scrollHeight;
 }
 
+window.addEventListener('resize', syncAppHeight);
+window.addEventListener('orientationchange', syncAppHeight);
+if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncAppHeight);
+    window.visualViewport.addEventListener('scroll', syncAppHeight);
+}
+document.addEventListener('DOMContentLoaded', syncAppHeight);
+
 /**
- * PWA INSTALLABILITY & SERVICE WORKER
+ * 3. PWA INSTALLABILITY & SERVICE WORKER
  */
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
@@ -59,8 +70,10 @@ if ('serviceWorker' in navigator) {
 window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPrompt = e;
-    document.getElementById('install-btn').classList.remove('hidden');
-    document.getElementById('menu-install-btn').classList.remove('hidden');
+    const installBtn = document.getElementById('install-btn');
+    const menuInstallBtn = document.getElementById('menu-install-btn');
+    if (installBtn) installBtn.classList.remove('hidden');
+    if (menuInstallBtn) menuInstallBtn.classList.remove('hidden');
 });
 
 async function installPWA() {
@@ -71,14 +84,14 @@ async function installPWA() {
     deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
     if (outcome === 'accepted') {
-        document.getElementById('install-btn').classList.add('hidden');
-        document.getElementById('menu-install-btn').classList.add('hidden');
+        document.getElementById('install-btn')?.classList.add('hidden');
+        document.getElementById('menu-install-btn')?.classList.add('hidden');
     }
     deferredPrompt = null;
 }
 
 /**
- * INDEXED-DB (20MB Cap + 7-Day Auto-Cleanup)
+ * 4. INDEXED-DB SETUP (20MB Cap + 7-Day Auto-Cleanup)
  */
 function initDB() {
     return new Promise((resolve) => {
@@ -93,6 +106,7 @@ function initDB() {
             db = e.target.result;
             cleanupOldMessages().then(resolve);
         };
+        request.onerror = () => resolve();
     });
 }
 
@@ -123,6 +137,7 @@ async function cleanupOldMessages() {
 }
 
 async function saveMessageToDB(msgObj) {
+    // Rule: Media > 5MB is NOT saved to local storage (disappears on refresh)
     if (msgObj.type === 'file' && msgObj.fileSize > MAX_CACHE_MEDIA_SIZE) return;
     if (!db) return;
     const tx = db.transaction("messages", "readwrite");
@@ -143,13 +158,15 @@ async function loadMessagesFromDB() {
 
 function updateStorageUI(bytes) {
     const mb = (bytes / (1024 * 1024)).toFixed(2);
-    document.getElementById('storage-usage').innerText = `${mb} MB / 20 MB`;
+    const usageEl = document.getElementById('storage-usage');
+    if (usageEl) usageEl.innerText = `${mb} MB / 20 MB`;
 }
 
 /**
- * INITIALIZATION & AUTO-RECONNECT
+ * 5. INITIALIZATION & AUTO-RECONNECT ON RETURN / REFRESH
  */
 window.onload = async () => {
+    syncAppHeight();
     await initDB();
     const isPaired = localStorage.getItem('zap_paired');
     const savedPeerName = localStorage.getItem('zap_peer_name');
@@ -162,6 +179,7 @@ window.onload = async () => {
     }
 };
 
+// Cleanly close socket on tab refresh so signaling server frees ID immediately
 window.addEventListener('beforeunload', () => {
     if (conn) conn.close();
     if (peer) peer.destroy();
@@ -199,7 +217,7 @@ function stopScanQR() {
 }
 
 /**
- * PEER NETWORK & BIDIRECTIONAL AUTO-DIALER
+ * 6. PEER NETWORK & BIDIRECTIONAL AUTO-DIALER
  */
 function bootPeerNetwork(showQRIfUnpaired) {
     if (peer && !peer.destroyed) peer.destroy();
@@ -287,7 +305,7 @@ function startBidirectionalDialer() {
 }
 
 /**
- * DATA CHANNEL HANDLERS
+ * 7. P2P DATA CHANNEL HANDLERS (Chat + Chunked 1GB File Receiver)
  */
 let incomingFile = null;
 let incomingChunks = [];
@@ -370,7 +388,7 @@ function setupConnectionHandlers() {
 }
 
 /**
- * SEND TEXT & 1GB FILES
+ * 8. SENDING TEXT & 1GB CHUNKED FILES
  */
 async function sendText() {
     const input = document.getElementById('msg-input');
@@ -387,7 +405,7 @@ async function sendText() {
     };
 
     input.value = '';
-    input.focus(); // Keep keyboard open smoothly on mobile
+    input.focus();
     renderMessage(msgObj, true);
     await saveMessageToDB(msgObj);
 
@@ -459,7 +477,7 @@ async function handleFileSelect(event) {
 }
 
 /**
- * UI RENDERING & HELPERS
+ * 9. UI RENDERING & HELPERS
  */
 function renderMessage(msg, animateAndScroll) {
     const container = document.getElementById('messages-container');
@@ -517,15 +535,16 @@ function renderMessage(msg, animateAndScroll) {
 function showChatScreen() {
     document.getElementById('home-screen').classList.add('hidden');
     document.getElementById('chat-screen').classList.remove('hidden');
+    syncAppHeight();
 }
 
 function setStatus(text, color) {
     document.getElementById('status-text').innerText = text;
     const dot = document.getElementById('status-dot');
     if (color === 'green') {
-        dot.className = 'status-ring relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400';
+        dot.className = 'status-ring relative inline-flex rounded-full h-2 w-2 bg-emerald-400';
     } else {
-        dot.className = 'status-ring relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400';
+        dot.className = 'status-ring relative inline-flex rounded-full h-2 w-2 bg-amber-400';
     }
 }
 
