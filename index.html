@@ -21,22 +21,38 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 
     <style>
-        * { -webkit-tap-highlight-color: transparent; }
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
         html, body {
-            height: 100dvh;
-            width: 100vw;
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
             overflow: hidden;
-            position: fixed;
-            inset: 0;
+            overscroll-behavior: none;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             background-color: #0f172a;
+        }
+        /* Exact viewport wrapper controlled by JS + CSS */
+        #app-shell {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
         }
         .chat-bg {
             background-color: #efeae2;
             background-image: radial-gradient(#cbc5bc 1px, transparent 1px);
             background-size: 18px 18px;
         }
-        /* Smooth pulse ring animation for status */
         @keyframes pulse-ring {
             0% { transform: scale(0.8); opacity: 0.8; }
             100% { transform: scale(2.2); opacity: 0; }
@@ -49,7 +65,6 @@
             background-color: inherit;
             animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
         }
-        /* Message pop-in animation */
         @keyframes msgPop {
             from { opacity: 0; transform: translateY(8px) scale(0.97); }
             to { opacity: 1; transform: translateY(0) scale(1); }
@@ -59,51 +74,140 @@
         ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.2); border-radius: 10px; }
     </style>
 </head>
-<body class="flex flex-col select-none">
+<body class="select-none">
 
-    <!-- 1. HOME SCREEN -->
-    <div id="home-screen" class="h-[100dvh] w-full flex flex-col items-center justify-between p-6 bg-gradient-to-b from-slate-900 via-emerald-950 to-slate-950 text-white">
-        
-        <!-- Top Install Banner (Shows automatically when installable) -->
-        <div class="w-full max-w-sm flex justify-between items-center pt-2">
-            <span class="text-xs uppercase tracking-widest text-emerald-400 font-semibold">Direct P2P</span>
-            <button id="install-btn" onclick="installPWA()" class="hidden bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 hover:bg-emerald-500/30 transition">
-                <i class="fa-solid fa-download"></i> Install App
-            </button>
-        </div>
+    <div id="app-shell">
+        <!-- 1. HOME SCREEN -->
+        <div id="home-screen" class="flex-1 w-full flex flex-col items-center justify-between p-6 bg-gradient-to-b from-slate-900 via-emerald-950 to-slate-950 text-white overflow-y-auto">
+            
+            <div class="w-full max-w-sm flex justify-between items-center pt-1">
+                <span class="text-xs uppercase tracking-widest text-emerald-400 font-semibold">Direct P2P</span>
+                <button id="install-btn" onclick="installPWA()" class="hidden bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 hover:bg-emerald-500/30 transition">
+                    <i class="fa-solid fa-download"></i> Install App
+                </button>
+            </div>
 
-        <!-- Center Branding -->
-        <div class="w-full max-w-sm text-center space-y-6">
-            <div class="relative w-20 h-20 mx-auto">
-                <div class="absolute inset-0 bg-emerald-500 rounded-3xl blur-xl opacity-40 animate-pulse"></div>
-                <div class="relative w-20 h-20 bg-gradient-to-br from-emerald-400 to-emerald-700 text-white rounded-3xl flex items-center justify-center text-4xl shadow-2xl border border-emerald-300/30">
-                    <i class="fa-solid fa-bolt"></i>
+            <div class="w-full max-w-sm text-center space-y-5 my-auto">
+                <div class="relative w-20 h-20 mx-auto">
+                    <div class="absolute inset-0 bg-emerald-500 rounded-3xl blur-xl opacity-40 animate-pulse"></div>
+                    <div class="relative w-20 h-20 bg-gradient-to-br from-emerald-400 to-emerald-700 text-white rounded-3xl flex items-center justify-center text-4xl shadow-2xl border border-emerald-300/30">
+                        <i class="fa-solid fa-bolt"></i>
+                    </div>
+                </div>
+
+                <div>
+                    <h1 class="text-3xl font-extrabold tracking-tight text-white">Zap</h1>
+                    <p class="text-sm text-slate-300 mt-1">Zero-server private chat & 1GB instant share</p>
+                </div>
+
+                <div class="inline-flex items-center gap-2 bg-white/10 backdrop-blur-md border border-white/15 px-4 py-2 rounded-full text-xs">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span class="text-slate-300">Identity:</span>
+                    <span id="my-device-label" class="font-bold text-amber-300 tracking-wide"></span>
+                </div>
+
+                <div class="space-y-3 pt-2">
+                    <button onclick="startCreateRoom()" class="w-full py-4 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 active:scale-[0.98] transition-all text-white font-bold rounded-2xl shadow-lg shadow-emerald-900/50 flex items-center justify-center gap-3 text-base">
+                        <i class="fa-solid fa-plus-circle text-lg"></i> Create Room
+                    </button>
+                    <button onclick="startScanQR()" class="w-full py-4 bg-white/10 hover:bg-white/15 active:scale-[0.98] backdrop-blur-md border border-white/15 transition-all text-white font-semibold rounded-2xl flex items-center justify-center gap-3 text-base">
+                        <i class="fa-solid fa-qrcode text-lg text-emerald-400"></i> Scan QR
+                    </button>
                 </div>
             </div>
 
-            <div>
-                <h1 class="text-3xl font-extrabold tracking-tight text-white">Zap</h1>
-                <p class="text-sm text-slate-300 mt-1">Zero-server private chat & 1GB instant share</p>
-            </div>
-
-            <!-- Winner Attitude Device Badge -->
-            <div class="inline-flex items-center gap-2 bg-white/10 backdrop-blur-md border border-white/15 px-4 py-2 rounded-full text-xs">
-                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-                <span class="text-slate-300">Identity:</span>
-                <span id="my-device-label" class="font-bold text-amber-300 tracking-wide"></span>
-            </div>
-
-            <div class="space-y-3.5 pt-4">
-                <button onclick="startCreateRoom()" class="w-full py-4 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 active:scale-[0.98] transition-all text-white font-bold rounded-2xl shadow-lg shadow-emerald-900/50 flex items-center justify-center gap-3 text-base">
-                    <i class="fa-solid fa-plus-circle text-lg"></i> Create Room
-                </button>
-                <button onclick="startScanQR()" class="w-full py-4 bg-white/10 hover:bg-white/15 active:scale-[0.98] backdrop-blur-md border border-white/15 transition-all text-white font-semibold rounded-2xl flex items-center justify-center gap-3 text-base">
-                    <i class="fa-solid fa-qrcode text-lg text-emerald-400"></i> Scan QR
-                </button>
-            </div>
+            <p class="text-[11px] text-slate-500 pb-1">End-to-End Encrypted • Auto-Reconnect</p>
         </div>
 
-        <p class="text-[11px] text-slate-500 pb-2">End-to-End Encrypted • Auto-Reconnect</p>
+        <!-- 2. CHAT SCREEN -->
+        <div id="chat-screen" class="hidden flex-1 w-full max-w-2xl mx-auto flex flex-col bg-white shadow-2xl min-h-0 overflow-hidden">
+            
+            <!-- Locked Top Header -->
+            <header class="flex-none bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white px-4 py-2.5 flex items-center justify-between shadow-md z-20">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="relative w-9 h-9 rounded-full bg-gradient-to-tr from-amber-400 to-emerald-500 p-[2px] shrink-0">
+                        <div class="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-amber-300 font-bold text-xs">
+                            <i class="fa-solid fa-crown"></i>
+                        </div>
+                    </div>
+                    <div class="min-w-0">
+                        <h2 id="peer-name-display" class="font-bold text-sm leading-tight truncate text-white">Waiting for partner...</h2>
+                        <div class="flex items-center gap-1.5 text-[11px] text-emerald-100/90 mt-0.5">
+                            <span class="relative flex h-2 w-2 shrink-0">
+                                <span id="status-dot" class="status-ring relative inline-flex rounded-full h-2 w-2 bg-amber-400"></span>
+                            </span>
+                            <span id="status-text" class="truncate font-medium">Initializing...</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1 shrink-0">
+                    <button onclick="openQRModal()" title="Show QR" class="p-2 hover:bg-white/10 rounded-full transition text-emerald-200">
+                        <i class="fa-solid fa-qrcode text-base"></i>
+                    </button>
+                    <div class="relative">
+                        <button onclick="toggleMenu()" class="p-2 hover:bg-white/10 rounded-full transition">
+                            <i class="fa-solid fa-ellipsis-vertical text-base px-1"></i>
+                        </button>
+                        <div id="dropdown-menu" class="hidden absolute right-0 mt-2 w-52 bg-white rounded-2xl shadow-2xl border border-slate-100 py-1.5 text-slate-700 z-30">
+                            <div class="px-4 py-2 text-[11px] text-slate-400 border-b border-slate-100 flex justify-between">
+                                <span>Local Cache</span>
+                                <span id="storage-usage" class="font-semibold text-slate-600">0 MB / 20 MB</span>
+                            </div>
+                            <button id="menu-install-btn" onclick="installPWA()" class="hidden w-full text-left px-4 py-2.5 text-sm text-emerald-700 hover:bg-emerald-50 font-medium flex items-center gap-2.5">
+                                <i class="fa-solid fa-mobile-screen-button"></i> Install Zap App
+                            </button>
+                            <button onclick="openQRModal()" class="w-full text-left px-4 py-2.5 text-sm hover:bg-slate-50 flex items-center gap-2.5">
+                                <i class="fa-solid fa-qrcode text-emerald-600"></i> Show Pairing QR
+                            </button>
+                            <button onclick="unpairDevice()" class="w-full text-left px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 font-medium flex items-center gap-2.5 border-t border-slate-100">
+                                <i class="fa-solid fa-link-slash"></i> Unpair Device
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Scrollable Messages Area (min-h-0 is critical so it shrinks when keyboard opens) -->
+            <main id="messages-container" class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 space-y-2.5 chat-bg select-text"></main>
+
+            <!-- File Transfer Progress Bar -->
+            <div id="transfer-bar" class="hidden flex-none bg-emerald-950 text-white px-4 py-2 border-t border-emerald-800">
+                <div class="flex justify-between text-xs font-medium mb-1">
+                    <span id="transfer-filename" class="truncate max-w-[210px] text-emerald-200">Transferring...</span>
+                    <span id="transfer-percent" class="font-bold text-amber-300">0%</span>
+                </div>
+                <div class="w-full bg-emerald-900 rounded-full h-1.5 overflow-hidden">
+                    <div id="transfer-progress" class="bg-gradient-to-r from-emerald-400 to-amber-300 h-1.5 rounded-full transition-all duration-150" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- Locked Bottom Input Bar (Always visible above browser bar & keyboard) -->
+            <footer class="flex-none bg-[#f0f2f5] px-2 py-2 flex items-center gap-1.5 border-t border-slate-300 z-20">
+                <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden" onchange="handleFileSelect(event)">
+                <input type="file" id="file-input" class="hidden" onchange="handleFileSelect(event)">
+
+                <!-- File Attach (Max 1GB) -->
+                <button type="button" onclick="document.getElementById('file-input').click()" title="Send File (Max 1GB)" class="w-10 h-10 text-slate-600 hover:bg-slate-200 active:scale-90 rounded-full flex items-center justify-center shrink-0 transition">
+                    <i class="fa-solid fa-paperclip text-lg"></i>
+                </button>
+
+                <!-- Camera -->
+                <button type="button" onclick="document.getElementById('camera-input').click()" title="Camera" class="w-10 h-10 text-slate-600 hover:bg-slate-200 active:scale-90 rounded-full flex items-center justify-center shrink-0 transition">
+                    <i class="fa-solid fa-camera text-lg"></i>
+                </button>
+
+                <!-- Message Input -->
+                <input type="text" id="msg-input" placeholder="Message..." autocomplete="off"
+                    onkeypress="if(event.key==='Enter') sendText()"
+                    class="flex-1 min-w-0 bg-white rounded-full px-4 py-2 text-[15px] text-slate-800 border border-slate-200 focus:outline-none focus:border-emerald-500 shadow-sm">
+
+                <!-- Send Button -->
+                <button type="button" onclick="sendText()" class="w-10 h-10 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full flex items-center justify-center shrink-0 shadow-md transition active:scale-90">
+                    <i class="fa-solid fa-paper-plane text-sm"></i>
+                </button>
+            </footer>
+        </div>
     </div>
 
     <!-- QR SCANNER OVERLAY -->
@@ -121,111 +225,20 @@
         </div>
     </div>
 
-    <!-- 2. CHAT SCREEN (Fixed Viewport for Mobile Keyboard) -->
-    <div id="chat-screen" class="hidden h-[100dvh] w-full max-w-2xl mx-auto flex flex-col bg-white shadow-2xl overflow-hidden">
-        
-        <!-- Sticky Premium Header -->
-        <header class="shrink-0 bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white px-4 py-3 flex items-center justify-between shadow-lg z-20">
-            <div class="flex items-center gap-3 min-w-0">
-                <div class="relative w-10 h-10 rounded-full bg-gradient-to-tr from-amber-400 to-emerald-500 p-[2px] shrink-0">
-                    <div class="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-amber-300 font-bold text-sm">
-                        <i class="fa-solid fa-crown"></i>
-                    </div>
-                </div>
-                <div class="min-w-0">
-                    <h2 id="peer-name-display" class="font-bold text-base leading-tight truncate text-white">Waiting for partner...</h2>
-                    <div class="flex items-center gap-2 text-xs text-emerald-100/90 mt-0.5">
-                        <span class="relative flex h-2.5 w-2.5 shrink-0">
-                            <span id="status-dot" class="status-ring relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400"></span>
-                        </span>
-                        <span id="status-text" class="truncate font-medium">Initializing...</span>
-                    </div>
-                </div>
+    <!-- QR CODE DIALOG -->
+    <div id="qr-dialog" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-40 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-6 max-w-xs w-full text-center shadow-2xl space-y-4">
+            <div class="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full text-xs font-semibold">
+                <i class="fa-solid fa-bolt"></i> Zap Instant Pair
             </div>
-
-            <!-- Right Actions & Menu -->
-            <div class="flex items-center gap-1 shrink-0">
-                <button onclick="openQRModal()" title="Show QR" class="p-2 hover:bg-white/10 rounded-full transition text-emerald-200">
-                    <i class="fa-solid fa-qrcode text-base"></i>
-                </button>
-                <div class="relative">
-                    <button onclick="toggleMenu()" class="p-2 hover:bg-white/10 rounded-full transition">
-                        <i class="fa-solid fa-ellipsis-vertical text-base px-1"></i>
-                    </button>
-                    <div id="dropdown-menu" class="hidden absolute right-0 mt-2 w-52 bg-white rounded-2xl shadow-2xl border border-slate-100 py-1.5 text-slate-700 z-30">
-                        <div class="px-4 py-2 text-[11px] text-slate-400 border-b border-slate-100 flex justify-between">
-                            <span>Local Cache</span>
-                            <span id="storage-usage" class="font-semibold text-slate-600">0 MB / 20 MB</span>
-                        </div>
-                        <button id="menu-install-btn" onclick="installPWA()" class="hidden w-full text-left px-4 py-2.5 text-sm text-emerald-700 hover:bg-emerald-50 font-medium flex items-center gap-2.5">
-                            <i class="fa-solid fa-mobile-screen-button"></i> Install Zap App
-                        </button>
-                        <button onclick="openQRModal()" class="w-full text-left px-4 py-2.5 text-sm hover:bg-slate-50 flex items-center gap-2.5">
-                            <i class="fa-solid fa-qrcode text-emerald-600"></i> Show Pairing QR
-                        </button>
-                        <button onclick="unpairDevice()" class="w-full text-left px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 font-medium flex items-center gap-2.5 border-t border-slate-100">
-                            <i class="fa-solid fa-link-slash"></i> Unpair Device
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </header>
-
-        <!-- QR Code Dialog Box -->
-        <div id="qr-dialog" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-40 flex items-center justify-center p-4">
-            <div class="bg-white rounded-3xl p-6 max-w-xs w-full text-center shadow-2xl space-y-4">
-                <div class="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full text-xs font-semibold">
-                    <i class="fa-solid fa-bolt"></i> Zap Instant Pair
-                </div>
-                <h3 class="font-bold text-slate-800 text-lg">Scan to Connect</h3>
-                <p class="text-xs text-slate-500">Dusre phone par <b>Zap</b> open karein aur <b>Scan QR</b> par click karke scan karein.</p>
-                <div id="qrcode-container" class="flex justify-center p-3 bg-white border-2 border-emerald-100 rounded-2xl shadow-inner"></div>
-                <p class="text-[11px] font-mono bg-slate-100 py-1.5 px-2 rounded-lg text-slate-600 select-all" id="room-id-text"></p>
-                <button onclick="closeQRModal()" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-sm transition">
-                    Close
-                </button>
-            </div>
+            <h3 class="font-bold text-slate-800 text-lg">Scan to Connect</h3>
+            <p class="text-xs text-slate-500">Dusre phone par <b>Zap</b> open karein aur <b>Scan QR</b> par click karke scan karein.</p>
+            <div id="qrcode-container" class="flex justify-center p-3 bg-white border-2 border-emerald-100 rounded-2xl shadow-inner"></div>
+            <p class="text-[11px] font-mono bg-slate-100 py-1.5 px-2 rounded-lg text-slate-600 select-all" id="room-id-text"></p>
+            <button onclick="closeQRModal()" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-sm transition">
+                Close
+            </button>
         </div>
-
-        <!-- Scrollable Messages Area -->
-        <main id="messages-container" class="flex-1 overflow-y-auto overscroll-contain p-3.5 space-y-2.5 chat-bg select-text"></main>
-
-        <!-- File Transfer Progress Bar -->
-        <div id="transfer-bar" class="hidden shrink-0 bg-emerald-950 text-white px-4 py-2 border-t border-emerald-800">
-            <div class="flex justify-between text-xs font-medium mb-1">
-                <span id="transfer-filename" class="truncate max-w-[210px] text-emerald-200">Transferring...</span>
-                <span id="transfer-percent" class="font-bold text-amber-300">0%</span>
-            </div>
-            <div class="w-full bg-emerald-900 rounded-full h-1.5 overflow-hidden">
-                <div id="transfer-progress" class="bg-gradient-to-r from-emerald-400 to-amber-300 h-1.5 rounded-full transition-all duration-150" style="width: 0%"></div>
-            </div>
-        </div>
-
-        <!-- Sticky Bottom Input Dock (Sticks right above mobile keyboard) -->
-        <footer class="shrink-0 bg-[#f0f2f5] px-2.5 py-2 flex items-center gap-1.5 border-t border-slate-200/80 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-            <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden" onchange="handleFileSelect(event)">
-            <input type="file" id="file-input" class="hidden" onchange="handleFileSelect(event)">
-
-            <!-- File Attach (Up to 1GB) -->
-            <button onclick="document.getElementById('file-input').click()" title="Send File (Max 1GB)" class="w-10 h-10 text-slate-600 hover:bg-slate-200/70 active:scale-90 rounded-full flex items-center justify-center shrink-0 transition">
-                <i class="fa-solid fa-paperclip text-lg"></i>
-            </button>
-
-            <!-- Direct Camera -->
-            <button onclick="document.getElementById('camera-input').click()" title="Camera" class="w-10 h-10 text-slate-600 hover:bg-slate-200/70 active:scale-90 rounded-full flex items-center justify-center shrink-0 transition">
-                <i class="fa-solid fa-camera text-lg"></i>
-            </button>
-
-            <!-- Text Input -->
-            <input type="text" id="msg-input" placeholder="Message..." autocomplete="off"
-                onkeypress="if(event.key==='Enter') sendText()"
-                class="flex-1 min-w-0 bg-white rounded-full px-4 py-2.5 text-[15px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 shadow-sm">
-
-            <!-- Send Button -->
-            <button onclick="sendText()" class="w-10 h-10 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full flex items-center justify-center shrink-0 shadow-md transition active:scale-90">
-                <i class="fa-solid fa-paper-plane text-sm"></i>
-            </button>
-        </footer>
     </div>
 
     <script src="app.js"></script>
