@@ -22,7 +22,7 @@
 </head>
 <body class="h-screen w-screen overflow-hidden flex flex-col select-none">
 
-    <!-- 1. HOME SCREEN (Create Room / Scan QR) -->
+    <!-- 1. HOME SCREEN -->
     <div id="home-screen" class="flex-1 flex flex-col items-center justify-center p-6 bg-white">
         <div class="w-full max-w-sm text-center space-y-8">
             <div>
@@ -30,7 +30,7 @@
                     <i class="fa-solid fa-bolt"></i>
                 </div>
                 <h1 class="text-2xl font-bold text-gray-800">DirectSync P2P</h1>
-                <p class="text-sm text-gray-500 mt-1">No Server. 1GB File Share. Auto-Reconnect.</p>
+                <p class="text-sm text-gray-500 mt-1">No Server. 1GB File Share. Instant Auto-Reconnect.</p>
                 <div class="mt-3 inline-block bg-gray-100 px-3 py-1 rounded-full text-xs font-medium text-gray-600">
                     My Device: <span id="my-device-label" class="font-bold text-emerald-700"></span>
                 </div>
@@ -58,7 +58,7 @@
         </div>
     </div>
 
-    <!-- 2. CHAT SCREEN (WhatsApp Style) -->
+    <!-- 2. CHAT SCREEN -->
     <div id="chat-screen" class="hidden flex-1 flex flex-col h-full max-w-2xl w-full mx-auto bg-white shadow-2xl relative">
         
         <!-- Top Header -->
@@ -71,7 +71,7 @@
                     <h2 id="peer-name-display" class="font-semibold text-base leading-tight">Waiting for device...</h2>
                     <div class="flex items-center gap-1.5 text-xs text-emerald-100">
                         <span id="status-dot" class="w-2 h-2 rounded-full bg-yellow-400 animate-pulse"></span>
-                        <span id="status-text">Connecting...</span>
+                        <span id="status-text">Initializing...</span>
                     </div>
                 </div>
             </div>
@@ -95,7 +95,7 @@
             </div>
         </div>
 
-        <!-- QR Code Dialog Box (Auto opens on Create Room) -->
+        <!-- QR Code Dialog Box -->
         <div id="qr-dialog" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-40 flex items-center justify-center p-4">
             <div class="bg-white rounded-2xl p-6 max-w-xs w-full text-center shadow-2xl space-y-4">
                 <h3 class="font-bold text-gray-800 text-lg">Scan to Pair</h3>
@@ -109,9 +109,7 @@
         </div>
 
         <!-- Messages Area -->
-        <div id="messages-container" class="flex-1 overflow-y-auto p-4 space-y-3 chat-bg select-text">
-            <!-- Messages render here -->
-        </div>
+        <div id="messages-container" class="flex-1 overflow-y-auto p-4 space-y-3 chat-bg select-text"></div>
 
         <!-- File Transfer Progress Bar -->
         <div id="transfer-bar" class="hidden bg-emerald-50 border-t border-emerald-200 px-4 py-2">
@@ -126,25 +124,20 @@
 
         <!-- Bottom Input Bar -->
         <div class="bg-[#f0f2f5] px-3 py-2 flex items-center gap-2 border-t border-gray-200">
-            <!-- Hidden Inputs for Camera & File -->
             <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden" onchange="handleFileSelect(event)">
             <input type="file" id="file-input" class="hidden" onchange="handleFileSelect(event)">
 
-            <!-- Attachment / File Button -->
             <button onclick="document.getElementById('file-input').click()" title="Send File (Max 1GB)" class="p-2.5 text-gray-600 hover:bg-gray-200 rounded-full transition">
                 <i class="fa-solid fa-paperclip text-lg"></i>
             </button>
 
-            <!-- Camera Button -->
             <button onclick="document.getElementById('camera-input').click()" title="Take Photo" class="p-2.5 text-gray-600 hover:bg-gray-200 rounded-full transition">
                 <i class="fa-solid fa-camera text-lg"></i>
             </button>
 
-            <!-- Text Input -->
             <input type="text" id="msg-input" placeholder="Message..." onkeypress="if(event.key==='Enter') sendText()"
                 class="flex-1 bg-white rounded-full px-4 py-2.5 text-sm focus:outline-none shadow-sm">
 
-            <!-- Send Button -->
             <button onclick="sendText()" class="w-10 h-10 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full flex items-center justify-center shadow transition active:scale-90">
                 <i class="fa-solid fa-paper-plane text-sm"></i>
             </button>
@@ -156,17 +149,19 @@
  * CONFIGURATION & CONSTANTS
  */
 const MAX_FILE_SIZE = 1024 * 1024 * 1024; // 1 GB
-const MAX_CACHE_MEDIA_SIZE = 5 * 1024 * 1024; // 5 MB (Files > 5MB won't persist on refresh)
-const MAX_DB_STORAGE = 20 * 1024 * 1024; // 20 MB Total Local History Limit
-const RETENTION_DAYS = 7; // 7 Days History
-const CHUNK_SIZE = 64 * 1024; // 64 KB chunks for stable 1GB P2P transfer
+const MAX_CACHE_MEDIA_SIZE = 5 * 1024 * 1024; // 5 MB
+const MAX_DB_STORAGE = 20 * 1024 * 1024; // 20 MB
+const RETENTION_DAYS = 7;
+const CHUNK_SIZE = 64 * 1024; // 64 KB
 
 let peer = null;
 let conn = null;
 let html5QrCode = null;
 let db = null;
+let reconnectLoop = null;
+let pendingAttempt = null;
 
-// Random Device Name Generator
+// 1. Permanent Device Name & Permanent Device Peer ID
 const adjectives = ["Swift", "Silent", "Cosmic", "Neon", "Pixel", "Turbo", "Alpha", "Solar"];
 const nouns = ["Falcon", "Tiger", "Node", "Spark", "Nova", "Pulse", "Orbit", "Wave"];
 let myDeviceName = localStorage.getItem('ds_device_name');
@@ -175,6 +170,12 @@ if (!myDeviceName) {
     localStorage.setItem('ds_device_name', myDeviceName);
 }
 document.getElementById('my-device-label').innerText = myDeviceName;
+
+let myPeerId = localStorage.getItem('ds_my_peer_id');
+if (!myPeerId) {
+    myPeerId = 'ds-' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36).slice(-4);
+    localStorage.setItem('ds_my_peer_id', myPeerId);
+}
 
 /**
  * INDEXED-DB SETUP (20MB Cap + 7-Day Auto-Cleanup)
@@ -202,7 +203,6 @@ async function cleanupOldMessages() {
     const store = tx.objectStore("messages");
     const all = await new Promise(res => { store.getAll().onsuccess = e => res(e.target.result); });
 
-    // 1. Delete older than 7 days
     let valid = [];
     for (let msg of all) {
         if (msg.timestamp < cutoff) {
@@ -212,7 +212,6 @@ async function cleanupOldMessages() {
         }
     }
 
-    // 2. Enforce 20MB Max Storage Limit (FIFO)
     valid.sort((a, b) => a.timestamp - b.timestamp);
     let totalBytes = valid.reduce((acc, m) => acc + (m.size || 200), 0);
     while (totalBytes > MAX_DB_STORAGE && valid.length > 0) {
@@ -224,10 +223,7 @@ async function cleanupOldMessages() {
 }
 
 async function saveMessageToDB(msgObj) {
-    // Rule: Media > 5MB is NOT saved to local storage (disappears on refresh)
-    if (msgObj.type === 'file' && msgObj.fileSize > MAX_CACHE_MEDIA_SIZE) {
-        return;
-    }
+    if (msgObj.type === 'file' && msgObj.fileSize > MAX_CACHE_MEDIA_SIZE) return;
     if (!db) return;
     const tx = db.transaction("messages", "readwrite");
     tx.objectStore("messages").put(msgObj);
@@ -250,65 +246,39 @@ function updateStorageUI(bytes) {
 }
 
 /**
- * INITIALIZATION & AUTO-RECONNECT ON RETURN
+ * INITIALIZATION & AUTO-RECONNECT ON RETURN / REFRESH
  */
 window.onload = async () => {
     await initDB();
-    const savedRole = localStorage.getItem('ds_role');
-    const savedRoomId = localStorage.getItem('ds_room_id');
+    const isPaired = localStorage.getItem('ds_paired');
+    const partnerId = localStorage.getItem('ds_partner_id');
     const savedPeerName = localStorage.getItem('ds_peer_name');
 
-    if (savedRole && savedRoomId) {
+    if (isPaired === 'true') {
         showChatScreen();
         if (savedPeerName) document.getElementById('peer-name-display').innerText = savedPeerName;
         await loadMessagesFromDB();
-
-        if (savedRole === 'host') {
-            initHostPeer(savedRoomId, false); // Reclaim exact same Room ID silently
-        } else if (savedRole === 'guest') {
-            initGuestPeer(savedRoomId); // Auto-dial Host immediately
-        }
+        bootPeerNetwork(false); // Never auto-pop QR if already paired
     }
 };
 
+// Cleanly close socket on tab refresh so signaling server frees ID immediately
+window.addEventListener('beforeunload', () => {
+    if (conn) conn.close();
+    if (peer) peer.destroy();
+});
+
 /**
- * FLOW 1: CREATE ROOM (HOST)
+ * FLOW 1: CREATE ROOM
  */
 function startCreateRoom() {
-    const roomId = 'ds-' + Math.random().toString(36).substring(2, 10);
-    localStorage.setItem('ds_role', 'host');
-    localStorage.setItem('ds_room_id', roomId);
+    localStorage.setItem('ds_paired', 'true');
     showChatScreen();
-    initHostPeer(roomId, true);
-}
-
-function initHostPeer(roomId, showQRImmediately) {
-    setStatus('Waiting for scan...', 'yellow');
-    peer = new Peer(roomId, { debug: 1 });
-
-    peer.on('open', (id) => {
-        generateQR(id);
-        if (showQRImmediately) openQRModal();
-    });
-
-    peer.on('connection', (connection) => {
-        if (conn && conn.open) {
-            connection.close(); // Strict 2-device limit (1 Host + 1 Guest)
-            return;
-        }
-        conn = connection;
-        setupConnectionHandlers();
-        closeQRModal();
-    });
-
-    peer.on('disconnected', () => {
-        setStatus('Reconnecting network...', 'yellow');
-        peer.reconnect();
-    });
+    bootPeerNetwork(true); // Show QR immediately for first-time pairing
 }
 
 /**
- * FLOW 2: SCAN QR (GUEST)
+ * FLOW 2: SCAN QR
  */
 function startScanQR() {
     document.getElementById('scanner-modal').classList.remove('hidden');
@@ -318,13 +288,14 @@ function startScanQR() {
         { fps: 10, qrbox: { width: 250, height: 250 } },
         (decodedText) => {
             stopScanQR();
-            localStorage.setItem('ds_role', 'guest');
-            localStorage.setItem('ds_room_id', decodedText);
+            const scannedPartnerId = decodedText.trim();
+            localStorage.setItem('ds_paired', 'true');
+            localStorage.setItem('ds_partner_id', scannedPartnerId);
             showChatScreen();
-            initGuestPeer(decodedText);
+            bootPeerNetwork(false);
         },
         () => {}
-    ).catch(err => {
+    ).catch(() => {
         alert("Camera permission denied or unavailable.");
         stopScanQR();
     });
@@ -332,60 +303,135 @@ function startScanQR() {
 
 function stopScanQR() {
     document.getElementById('scanner-modal').classList.add('hidden');
-    if (html5QrCode) {
-        html5QrCode.stop().catch(() => {});
-    }
-}
-
-function initGuestPeer(targetRoomId) {
-    setStatus('Connecting to partner...', 'yellow');
-    peer = new Peer({ debug: 1 });
-
-    peer.on('open', () => {
-        connectToHost(targetRoomId);
-    });
-
-    peer.on('disconnected', () => peer.reconnect());
-}
-
-function connectToHost(targetRoomId) {
-    conn = peer.connect(targetRoomId, { reliable: true });
-    setupConnectionHandlers();
-
-    // Auto-retry loop if host hasn't opened the tab yet
-    setTimeout(() => {
-        if (!conn || !conn.open) {
-            if (localStorage.getItem('ds_role') === 'guest') {
-                connectToHost(targetRoomId);
-            }
-        }
-    }, 3000);
+    if (html5QrCode) html5QrCode.stop().catch(() => {});
 }
 
 /**
- * P2P DATA CHANNEL HANDLERS (Chat + Chunked 1GB File Receiver)
+ * CORE PEER NETWORK (Handles ID Collision & Bidirectional Auto-Connect)
+ */
+function bootPeerNetwork(showQRIfUnpaired) {
+    if (peer && !peer.destroyed) peer.destroy();
+
+    const partnerId = localStorage.getItem('ds_partner_id');
+    setStatus(partnerId ? 'Connecting to partner...' : 'Waiting for scan...', 'yellow');
+
+    peer = new Peer(myPeerId, {
+        debug: 1,
+        config: {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' }
+            ]
+        }
+    });
+
+    peer.on('open', (id) => {
+        generateQR(id);
+        const currentPartner = localStorage.getItem('ds_partner_id');
+        if (showQRIfUnpaired && !currentPartner) {
+            openQRModal();
+        }
+        startBidirectionalDialer();
+    });
+
+    // Incoming connection from partner
+    peer.on('connection', (incomingConn) => {
+        const savedPartner = localStorage.getItem('ds_partner_id');
+        // Reject stranger if already paired with someone else
+        if (savedPartner && incomingConn.peer !== savedPartner) {
+            incomingConn.close();
+            return;
+        }
+        // Replace stale connection if partner refreshed
+        if (conn && conn.open) {
+            conn.close();
+        }
+        conn = incomingConn;
+        setupConnectionHandlers();
+    });
+
+    peer.on('disconnected', () => {
+        if (peer && !peer.destroyed) {
+            setStatus('Reconnecting network...', 'yellow');
+            peer.reconnect();
+        }
+    });
+
+    peer.on('error', (err) => {
+        // FIX: If page refreshed faster than server cleared old ID, retry in 2s
+        if (err.type === 'unavailable-id') {
+            setStatus('Syncing session...', 'yellow');
+            setTimeout(() => bootPeerNetwork(showQRIfUnpaired), 2000);
+        } else if (err.type === 'peer-unavailable') {
+            // Partner is currently offline/refreshing; dialer loop will keep trying
+            if (!conn || !conn.open) {
+                setStatus('Partner offline. Auto-reconnecting...', 'yellow');
+            }
+        }
+    });
+}
+
+/**
+ * BIDIRECTIONAL AUTO-DIALER (Both devices actively dial each other if disconnected)
+ */
+function startBidirectionalDialer() {
+    if (reconnectLoop) clearInterval(reconnectLoop);
+
+    const tryDial = () => {
+        const partnerId = localStorage.getItem('ds_partner_id');
+        if (!partnerId || !peer || peer.destroyed || !peer.open) return;
+        if (conn && conn.open) return; // Already connected!
+
+        // Avoid overlapping connection attempts
+        if (pendingAttempt && !pendingAttempt.open) {
+            try { pendingAttempt.close(); } catch (e) {}
+        }
+
+        const attempt = peer.connect(partnerId, { reliable: true });
+        pendingAttempt = attempt;
+
+        attempt.on('open', () => {
+            if (conn && conn.open && conn !== attempt) {
+                attempt.close();
+                return;
+            }
+            conn = attempt;
+            pendingAttempt = null;
+            setupConnectionHandlers();
+        });
+    };
+
+    tryDial(); // Dial immediately on load
+    reconnectLoop = setInterval(tryDial, 2500); // Keep retrying every 2.5s until connected
+}
+
+/**
+ * P2P DATA CHANNEL HANDLERS
  */
 let incomingFile = null;
 let incomingChunks = [];
 let receivedBytes = 0;
 
 function setupConnectionHandlers() {
-    conn.on('open', () => {
+    const activate = () => {
         setStatus('Connected (P2P Encrypted)', 'green');
         closeQRModal();
-        // Exchange Device Names
-        conn.send({ type: 'handshake', deviceName: myDeviceName });
-    });
+        // Save partner's permanent ID so both sides can dial each other after refresh
+        localStorage.setItem('ds_partner_id', conn.peer);
+        conn.send({ type: 'handshake', deviceName: myDeviceName, peerId: myPeerId });
+    };
+
+    if (conn.open) activate();
+    else conn.on('open', activate);
 
     conn.on('data', async (data) => {
-        // 1. Handshake
         if (data.type === 'handshake') {
             localStorage.setItem('ds_peer_name', data.deviceName);
+            if (data.peerId) localStorage.setItem('ds_partner_id', data.peerId);
             document.getElementById('peer-name-display').innerText = data.deviceName;
             return;
         }
 
-        // 2. Text Message
         if (data.type === 'text') {
             const msgObj = {
                 id: data.id,
@@ -400,7 +446,6 @@ function setupConnectionHandlers() {
             return;
         }
 
-        // 3. File Metadata Start
         if (data.type === 'file-start') {
             incomingFile = data;
             incomingChunks = [];
@@ -409,7 +454,6 @@ function setupConnectionHandlers() {
             return;
         }
 
-        // 4. File Binary Chunk
         if (data.type === 'file-chunk') {
             incomingChunks.push(data.chunk);
             receivedBytes += data.chunk.byteLength;
@@ -418,7 +462,6 @@ function setupConnectionHandlers() {
             return;
         }
 
-        // 5. File Transfer Complete
         if (data.type === 'file-end') {
             hideTransferProgress();
             const blob = new Blob(incomingChunks, { type: incomingFile.mimeType });
@@ -441,7 +484,8 @@ function setupConnectionHandlers() {
     });
 
     conn.on('close', () => {
-        setStatus('Partner offline. Waiting...', 'yellow');
+        conn = null;
+        setStatus('Partner offline. Auto-reconnecting...', 'yellow');
     });
 }
 
@@ -473,7 +517,7 @@ async function sendText() {
 
 async function handleFileSelect(event) {
     const file = event.target.files[0];
-    event.target.value = ''; // Reset input
+    event.target.value = '';
     if (!file) return;
 
     if (file.size > MAX_FILE_SIZE) {
@@ -489,7 +533,6 @@ async function handleFileSelect(event) {
     const msgId = Date.now() + '-' + Math.random().toString(36).substr(2, 5);
     const timestamp = Date.now();
 
-    // Render locally immediately
     const msgObj = {
         id: msgId,
         sender: 'me',
@@ -504,7 +547,6 @@ async function handleFileSelect(event) {
     renderMessage(msgObj, true);
     await saveMessageToDB(msgObj);
 
-    // Send Metadata
     conn.send({
         type: 'file-start',
         id: msgId,
@@ -514,12 +556,10 @@ async function handleFileSelect(event) {
         timestamp: timestamp
     });
 
-    // Stream in 64KB Chunks (Prevents RAM crash on 1GB files)
     let offset = 0;
     showTransferProgress(file.name, 0);
 
     while (offset < file.size) {
-        // Backpressure control so WebRTC buffer doesn't overflow
         if (conn.dataChannel.bufferedAmount > 1024 * 1024) {
             await new Promise(r => setTimeout(r, 50));
             continue;
@@ -538,7 +578,7 @@ async function handleFileSelect(event) {
 }
 
 /**
- * UI RENDERING & HELPERS
+ * UI HELPERS
  */
 function renderMessage(msg, scroll) {
     const container = document.getElementById('messages-container');
@@ -634,8 +674,9 @@ function hideTransferProgress() {
 
 function unpairDevice() {
     if (!confirm("क्या आप इस डिवाइस को अनपेयर करना चाहते हैं? पुरानी चैट और पेयरिंग हट जाएगी।")) return;
-    localStorage.removeItem('ds_role');
-    localStorage.removeItem('ds_room_id');
+    if (reconnectLoop) clearInterval(reconnectLoop);
+    localStorage.removeItem('ds_paired');
+    localStorage.removeItem('ds_partner_id');
     localStorage.removeItem('ds_peer_name');
     if (conn) conn.close();
     if (peer) peer.destroy();
